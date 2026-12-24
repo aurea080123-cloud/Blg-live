@@ -1,0 +1,62 @@
+name: Check BLG live rooms
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '*/10 * * * *'
+
+permissions:
+  contents: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check rooms
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request
+          from datetime import datetime, timezone
+
+          rooms = {
+              "Whzy": 25277646,
+              "rushia": 1977291374,
+              "Knight": 25383355,
+              "Alvin": 1731837855,
+              "nephh": 1939021227,
+              "Smoggy": 1731839361
+          }
+          results = []
+          for name, room in rooms.items():
+              url = f"https://api.live.bilibili.com/room/v1/Room/room_init?id={room}"
+              req = urllib.request.Request(url, headers={
+                  "User-Agent": "Mozilla/5.0",
+                  "Referer": "https://live.bilibili.com/"
+              })
+              try:
+                  with urllib.request.urlopen(req, timeout=20) as r:
+                      data = json.load(r)
+                  if data["code"] != 0:
+                      raise ValueError(data.get("message"))
+                  status = data["data"]["live_status"]
+              except Exception as e:
+                  print(name, e)
+                  status = None
+              results.append({
+                  "name": name, "room": room, "status": status
+              })
+
+          with open("live-status.json", "w") as f:
+              json.dump({
+                  "checked_at": datetime.now(timezone.utc).isoformat(),
+                  "rooms": results
+              }, f)
+          PY
+      - name: Save results
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add live-status.json
+          git diff --cached --quiet || git commit -m "Update live status"
+          git push
